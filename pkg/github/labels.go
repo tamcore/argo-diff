@@ -110,19 +110,19 @@ func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions
 
 	add, remove := planLabels(current, opts.desired(clusters, noChanges), opts)
 
-	for _, label := range remove {
-		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, url.PathEscape(label))
-		metrics.RecordGithubCall("remove_label", err)
-		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
-			return fmt.Errorf("remove label %q: %w", label, err)
-		}
-	}
-
 	if len(add) > 0 {
 		_, _, err := c.client.Issues.AddLabelsToIssue(ctx, c.owner, c.repo, prNumber, add)
 		metrics.RecordGithubCall("add_labels", err)
 		if err != nil {
 			return fmt.Errorf("add labels %v: %w", add, err)
+		}
+	}
+
+	for _, label := range remove {
+		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, url.PathEscape(label))
+		metrics.RecordGithubCall("remove_label", err)
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+			return fmt.Errorf("remove label %q: %w", label, err)
 		}
 	}
 
