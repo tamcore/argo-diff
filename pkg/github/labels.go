@@ -126,8 +126,11 @@ func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions
 
 	for _, label := range remove {
 		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, url.PathEscape(label))
+		if resp != nil && resp.StatusCode == http.StatusNotFound {
+			err = nil
+		}
 		metrics.RecordGithubCall("remove_label", err)
-		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+		if err != nil {
 			errs = append(errs, fmt.Errorf("remove label %q: %w", label, err))
 		}
 	}
