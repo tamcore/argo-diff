@@ -1,6 +1,9 @@
 package diff
 
 import (
+	"maps"
+	"slices"
+
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 )
 
@@ -9,6 +12,7 @@ type AppInfo struct {
 	Name                 string
 	Namespace            string
 	DestinationNamespace string // destination namespace from app.Spec.Destination.Namespace
+	Cluster              string // destination cluster name; empty if only an external server URL is set
 	Server               string // ArgoCD server URL for generating links
 	Status               string // Synced, OutOfSync, Unknown
 	Health               string // Healthy, Progressing, Degraded, Suspended, Missing, Unknown
@@ -20,6 +24,7 @@ func NewAppInfo(app *appv1.Application, serverURL string) *AppInfo {
 		Name:                 app.Name,
 		Namespace:            app.Namespace,
 		DestinationNamespace: app.Spec.Destination.Namespace,
+		Cluster:              destinationCluster(app.Spec.Destination),
 		Server:               serverURL,
 		Status:               "Unknown",
 		Health:               "Unknown",
@@ -34,6 +39,16 @@ func NewAppInfo(app *appv1.Application, serverURL string) *AppInfo {
 	}
 
 	return info
+}
+
+func destinationCluster(dest appv1.ApplicationDestination) string {
+	if dest.Name != "" {
+		return dest.Name
+	}
+	if dest.Server == appv1.KubernetesInternalAPIServerAddr {
+		return "in-cluster"
+	}
+	return ""
 }
 
 // StatusEmoji returns the emoji for sync status
@@ -108,4 +123,24 @@ type DiffReport struct {
 	AppsWithDiffs int
 	Results       []*DiffResult
 	DedupeDiffs   bool // Whether to deduplicate identical diffs
+}
+
+// TouchedClusters returns the sorted, unique destination clusters of apps that
+// have changes or failed to diff (and therefore might have changes).
+func TouchedClusters(results []*DiffResult) []string {
+	seen := map[string]bool{}
+	for _, r := range results {
+		if r.AppInfo == nil || r.AppInfo.Cluster == "" || (!r.HasChanges && r.ErrorMessage == "") {
+			continue
+		}
+		seen[r.AppInfo.Cluster] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// NothingChanges reports whether every app diffed successfully without changes.
+func NothingChanges(results []*DiffResult) bool {
+	return !slices.ContainsFunc(results, func(r *DiffResult) bool {
+		return r.HasChanges || r.ErrorMessage != ""
+	})
 }

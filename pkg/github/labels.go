@@ -1,0 +1,141 @@
+package github
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/google/go-github/v88/github"
+	"github.com/tamcore/argo-diff/pkg/metrics"
+)
+
+// MaxLabelLength is the maximum length of a GitHub label name.
+const MaxLabelLength = 50
+
+// LabelOptions configures PR label management. An empty field disables that feature.
+type LabelOptions struct {
+	ClusterPrefix  string // e.g. "cluster-": adds "cluster-<name>" per touched cluster
+	NoChangesLabel string // e.g. "no-changes": added when no app has changes
+}
+
+// Enabled reports whether any label feature is enabled.
+func (o LabelOptions) Enabled() bool {
+	return o.ClusterPrefix != "" || o.NoChangesLabel != ""
+}
+
+// Validate checks user-supplied label options.
+func (o LabelOptions) Validate() error {
+	if strings.TrimSpace(o.ClusterPrefix) != o.ClusterPrefix || len(o.ClusterPrefix) >= MaxLabelLength {
+		return fmt.Errorf("cluster_label_prefix must be shorter than %d characters without surrounding whitespace", MaxLabelLength)
+	}
+	if strings.TrimSpace(o.NoChangesLabel) != o.NoChangesLabel || len(o.NoChangesLabel) > MaxLabelLength {
+		return fmt.Errorf("no_changes_label must be at most %d characters without surrounding whitespace", MaxLabelLength)
+	}
+	if o.ClusterPrefix != "" && o.isManagedCluster(o.NoChangesLabel) {
+		return fmt.Errorf("no_changes_label must not start with cluster_label_prefix")
+	}
+	return nil
+}
+
+func (o LabelOptions) isManagedCluster(label string) bool {
+	return o.ClusterPrefix != "" && strings.HasPrefix(strings.ToLower(label), strings.ToLower(o.ClusterPrefix))
+}
+
+func (o LabelOptions) isManaged(label string) bool {
+	return o.isManagedCluster(label) || (o.NoChangesLabel != "" && strings.EqualFold(label, o.NoChangesLabel))
+}
+
+func (o LabelOptions) desired(clusters []string, noChanges bool) []string {
+	var labels []string
+	if o.ClusterPrefix != "" {
+		for _, c := range clusters {
+			label := o.ClusterPrefix + c
+			if len(label) > MaxLabelLength {
+				slog.Warn("Skipping cluster label exceeding GitHub length limit", "label", label)
+				continue
+			}
+			labels = append(labels, label)
+		}
+	}
+	if o.NoChangesLabel != "" && noChanges {
+		labels = append(labels, o.NoChangesLabel)
+	}
+	return labels
+}
+
+// planLabels returns the labels to add and remove so the managed labels on
+// the PR match desired. GitHub label names are case-insensitive.
+func planLabels(current, desired []string, opts LabelOptions) (add, remove []string) {
+	have := map[string]bool{}
+	for _, l := range current {
+		have[strings.ToLower(l)] = true
+	}
+	want := map[string]bool{}
+	for _, l := range desired {
+		key := strings.ToLower(l)
+		if !have[key] && !want[key] {
+			add = append(add, l)
+		}
+		want[key] = true
+	}
+	for _, l := range current {
+		if opts.isManaged(l) && !want[strings.ToLower(l)] {
+			remove = append(remove, l)
+		}
+	}
+	return add, remove
+}
+
+// SyncLabels adds and removes managed labels on a PR. clusters are the
+// touched destination clusters; noChanges means no app has changes.
+func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions, clusters []string, noChanges bool) error {
+	if !opts.Enabled() {
+		return nil
+	}
+
+	current, err := c.listLabels(ctx, prNumber)
+	if err != nil {
+		return err
+	}
+
+	add, remove := planLabels(current, opts.desired(clusters, noChanges), opts)
+
+	for _, label := range remove {
+		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, label)
+		metrics.RecordGithubCall("remove_label", err)
+		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+			return fmt.Errorf("remove label %q: %w", label, err)
+		}
+	}
+
+	if len(add) > 0 {
+		_, _, err := c.client.Issues.AddLabelsToIssue(ctx, c.owner, c.repo, prNumber, add)
+		metrics.RecordGithubCall("add_labels", err)
+		if err != nil {
+			return fmt.Errorf("add labels %v: %w", add, err)
+		}
+	}
+
+	return nil
+}
+
+func (c *Client) listLabels(ctx context.Context, prNumber int) ([]string, error) {
+	opts := &github.ListOptions{PerPage: 100}
+	var names []string
+	for {
+		labels, resp, err := c.client.Issues.ListLabelsByIssue(ctx, c.owner, c.repo, prNumber, opts)
+		metrics.RecordGithubCall("list_labels", err)
+		if err != nil {
+			return nil, fmt.Errorf("list labels: %w", err)
+		}
+		for _, l := range labels {
+			names = append(names, l.GetName())
+		}
+		if resp.NextPage == 0 {
+			return names, nil
+		}
+		opts.Page = resp.NextPage
+	}
+}

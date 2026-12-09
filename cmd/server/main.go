@@ -41,6 +41,8 @@ type WebhookPayload struct {
 	IgnoredMetadata      []string `json:"ignored_metadata,omitempty"`       // List of label/annotation keys or prefixes to ignore (e.g., "argocd.argoproj.io/", "app.kubernetes.io/version")
 	CollapseThreshold    *int     `json:"collapse_threshold,omitempty"`     // Default: 3 - collapse all diffs if comment parts exceed this threshold (0 = disabled)
 	DestinationClusters  []string `json:"destination_clusters,omitempty"`   // Optional: only include apps targeting these destination cluster names
+	ClusterLabelPrefix   string   `json:"cluster_label_prefix,omitempty"`   // Optional: label the PR with <prefix><cluster> for each touched cluster
+	NoChangesLabel       string   `json:"no_changes_label,omitempty"`       // Optional: label the PR with this label when no app has changes
 }
 
 type Server struct {
@@ -269,6 +271,10 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		IgnoredMetadata:      payload.IgnoredMetadata,
 		CollapseThreshold:    collapseThreshold,
 		DestinationClusters:  payload.DestinationClusters,
+		Labels: github.LabelOptions{
+			ClusterPrefix:  payload.ClusterLabelPrefix,
+			NoChangesLabel: payload.NoChangesLabel,
+		},
 	}
 
 	// Check if sync processing is requested
@@ -417,7 +423,10 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 
 	if len(affectedApps) == 0 {
 		noChangesMsg := fmt.Sprintf("## ✅ No ArgoCD Applications Affected\n\nNo applications found matching repository `%s` and changed files.", job.Repository)
-		return ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0)
+		if err := ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0); err != nil {
+			return err
+		}
+		return syncLabels(ctx, ghClient, job, nil)
 	}
 
 	jobLog.Info("Found affected applications", "count", len(affectedApps))
@@ -527,7 +536,17 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	finalComment := diff.FormatReport(report)
 
 	// Post comment to GitHub
-	return ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold)
+	if err := ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold); err != nil {
+		return err
+	}
+	return syncLabels(ctx, ghClient, job, diffResults)
+}
+
+func syncLabels(ctx context.Context, ghClient *github.Client, job worker.Job, results []*diff.DiffResult) error {
+	if err := ghClient.SyncLabels(ctx, job.PRNumber, job.Labels, diff.TouchedClusters(results), diff.NothingChanges(results)); err != nil {
+		return fmt.Errorf("sync labels: %w", err)
+	}
+	return nil
 }
 
 // Validation constants
@@ -591,7 +610,7 @@ func validatePayload(p *WebhookPayload) error {
 	if !isValidWorkflowName(p.WorkflowName) {
 		return fmt.Errorf("workflow_name may only contain alphanumerics, spaces, dots, dashes and underscores")
 	}
-	return nil
+	return github.LabelOptions{ClusterPrefix: p.ClusterLabelPrefix, NoChangesLabel: p.NoChangesLabel}.Validate()
 }
 
 // isValidWorkflowName restricts workflow names to a safe character set.

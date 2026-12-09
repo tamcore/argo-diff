@@ -30,6 +30,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  # issues: write  # May be required with cluster_label_prefix/no_changes_label to create missing labels
   id-token: write  # Required for OIDC token
 
 jobs:
@@ -96,6 +97,8 @@ jobs:
               head_ref: $head_ref,
               changed_files: $changed_files,
               workflow_name: "ArgoCD Diff Preview",
+              # cluster_label_prefix: "cluster-",
+              # no_changes_label: "no-changes",
               ignored_metadata: [
                 "argocd.argoproj.io/",
                 "app.kubernetes.io/version",
