@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestMatchApplications(t *testing.T) {
@@ -19,7 +18,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "exact path match",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+					Name: "app1",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://github.com/user/repo",
@@ -36,7 +35,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "no match different repo",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+					Name: "app1",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://github.com/user/other",
@@ -53,7 +52,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "case insensitive repo match",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+					Name: "app1",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://GitHub.com/User/Repo.git",
@@ -70,7 +69,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "wildcard path match",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+					Name: "app1",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://github.com/user/repo",
@@ -87,7 +86,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "multi-source application",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+					Name: "app1",
 					Spec: appv1.ApplicationSpec{
 						Sources: []appv1.ApplicationSource{
 							{
@@ -110,7 +109,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "app definition file match",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "myapp"},
+					Name: "myapp",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://github.com/user/repo",
@@ -127,7 +126,7 @@ func TestMatchApplications(t *testing.T) {
 			name: "nested app definition file match",
 			apps: []*appv1.Application{
 				{
-					ObjectMeta: metav1.ObjectMeta{Name: "myapp"},
+					Name: "myapp",
 					Spec: appv1.ApplicationSpec{
 						Source: &appv1.ApplicationSource{
 							RepoURL: "https://github.com/user/repo",
@@ -181,7 +180,7 @@ func TestIsAppDefinitionFile(t *testing.T) {
 func TestMatchApplicationsWithDetails(t *testing.T) {
 	apps := []*appv1.Application{
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "app1"},
+			Name: "app1",
 			Spec: appv1.ApplicationSpec{
 				Source: &appv1.ApplicationSource{
 					RepoURL: "https://github.com/user/repo",
@@ -256,7 +255,7 @@ func TestNormalizeRepoURL(t *testing.T) {
 func TestMatchApplicationsWithDestinationClusters(t *testing.T) {
 	apps := []*appv1.Application{
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "app-cluster-a"},
+			Name: "app-cluster-a",
 			Spec: appv1.ApplicationSpec{
 				Source: &appv1.ApplicationSource{
 					RepoURL: "https://github.com/user/repo",
@@ -268,7 +267,7 @@ func TestMatchApplicationsWithDestinationClusters(t *testing.T) {
 			},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "app-cluster-b"},
+			Name: "app-cluster-b",
 			Spec: appv1.ApplicationSpec{
 				Source: &appv1.ApplicationSource{
 					RepoURL: "https://github.com/user/repo",
@@ -280,7 +279,7 @@ func TestMatchApplicationsWithDestinationClusters(t *testing.T) {
 			},
 		},
 		{
-			ObjectMeta: metav1.ObjectMeta{Name: "app-cluster-c"},
+			Name: "app-cluster-c",
 			Spec: appv1.ApplicationSpec{
 				Source: &appv1.ApplicationSource{
 					RepoURL: "https://github.com/user/repo",

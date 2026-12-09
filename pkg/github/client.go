@@ -94,7 +94,7 @@ func (c *Client) PostComment(ctx context.Context, prNumber int, body, workflowNa
 // DeleteOldComments deletes old argo-diff comments from a pull request for a specific workflow
 func (c *Client) DeleteOldComments(ctx context.Context, prNumber int, workflowName string) error {
 	opts := &github.IssueListCommentsOptions{
-		ListOptions: github.ListOptions{PerPage: 100},
+		PerPage: 100,
 	}
 
 	for {
