@@ -37,6 +37,7 @@ archives:
 
 kos:
   - id: argo-diff
+    base_image: gcr.io/distroless/static:nonroot
     repositories:
       - ghcr.io/tamcore/argo-diff
     tags:
