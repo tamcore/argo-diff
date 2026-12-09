@@ -47,9 +47,16 @@ func isValidLabel(s string) bool {
 	return utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, unicode.IsControl) && s != "." && s != ".."
 }
 
-// foldLabel canonicalizes case; ToUpper first maps variants like 'ς' and the Kelvin sign onto one form.
+// foldLabel maps each rune to the smallest rune of its simple case-folding
+// orbit, so equal results match strings.EqualFold.
 func foldLabel(s string) string {
-	return strings.ToLower(strings.ToUpper(s))
+	return strings.Map(func(r rune) rune {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		return m
+	}, s)
 }
 
 func (o LabelOptions) isManagedCluster(label string) bool {

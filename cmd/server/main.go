@@ -397,13 +397,15 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	// Helper to post errors. Error text ends up in a public PR comment, so
 	// redact anything that looks like a credential.
 	postError := func(msg string) {
-		// The job context may already be past its deadline.
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), errorCleanupTimeout)
-		defer cancel()
 		errorMsg := fmt.Sprintf("## ❌ Error\n\n%s", sanitize.String(msg))
-		_ = ghClient.PostComment(cleanupCtx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		_ = withGitHubTimeout(ctx, func(ctx context.Context) error {
+			return ghClient.PostComment(ctx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		})
 		// Outcome unknown: drop a stale no-changes label, keep cluster labels.
-		if err := ghClient.SyncLabels(cleanupCtx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false); err != nil {
+		err := withGitHubTimeout(ctx, func(ctx context.Context) error {
+			return ghClient.SyncLabels(ctx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false)
+		})
+		if err != nil {
 			jobLog.Warn("Failed to remove no-changes label", "error", err)
 		}
 	}
@@ -431,10 +433,7 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 
 	if len(affectedApps) == 0 {
 		noChangesMsg := fmt.Sprintf("## ✅ No ArgoCD Applications Affected\n\nNo applications found matching repository `%s` and changed files.", job.Repository)
-		return errors.Join(
-			ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0),
-			syncLabels(ctx, ghClient, job, nil),
-		)
+		return publish(ctx, ghClient, job, noChangesMsg, 0, nil)
 	}
 
 	jobLog.Info("Found affected applications", "count", len(affectedApps))
@@ -544,17 +543,28 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	finalComment := diff.FormatReport(report)
 
 	// Post comment to GitHub
-	return errors.Join(
-		ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold),
-		syncLabels(ctx, ghClient, job, diffResults),
-	)
+	return publish(ctx, ghClient, job, finalComment, job.CollapseThreshold, diffResults)
 }
 
-func syncLabels(ctx context.Context, ghClient *github.Client, job worker.Job, results []*diff.DiffResult) error {
-	if err := ghClient.SyncLabels(ctx, job.PRNumber, job.Labels, diff.TouchedClusters(results), diff.NothingChanges(results)); err != nil {
-		return fmt.Errorf("sync labels: %w", err)
+// publish posts the comment and syncs labels. Each runs with its own
+// timeout, detached from the job deadline, so a slow diff still reports.
+func publish(ctx context.Context, ghClient *github.Client, job worker.Job, comment string, collapseThreshold int, results []*diff.DiffResult) error {
+	commentErr := withGitHubTimeout(ctx, func(ctx context.Context) error {
+		return ghClient.PostComment(ctx, job.PRNumber, comment, job.WorkflowName, collapseThreshold)
+	})
+	labelErr := withGitHubTimeout(ctx, func(ctx context.Context) error {
+		return ghClient.SyncLabels(ctx, job.PRNumber, job.Labels, diff.TouchedClusters(results), diff.NothingChanges(results))
+	})
+	if labelErr != nil {
+		labelErr = fmt.Errorf("sync labels: %w", labelErr)
 	}
-	return nil
+	return errors.Join(commentErr, labelErr)
+}
+
+func withGitHubTimeout(ctx context.Context, f func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubWriteTimeout)
+	defer cancel()
+	return f(ctx)
 }
 
 // Validation constants
@@ -565,7 +575,7 @@ const (
 	maxChangedFiles       = 1000
 	maxFilePathLength     = 512
 	maxRequestBodySize    = 1 << 20 // 1 MiB
-	errorCleanupTimeout   = 30 * time.Second
+	githubWriteTimeout    = 30 * time.Second
 )
 
 func validatePayload(p *WebhookPayload) error {

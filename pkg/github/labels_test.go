@@ -65,6 +65,13 @@ func TestPlanLabelsFoldsUnicodeCase(t *testing.T) {
 	}
 }
 
+func TestPlanLabelsKeepsDotlessIDistinct(t *testing.T) {
+	_, remove := planLabels([]string{"cı-prod"}, nil, LabelOptions{ClusterPrefix: "ci-"})
+	if len(remove) != 0 {
+		t.Errorf("remove = %v, want none", remove)
+	}
+}
+
 func TestPlanLabelsDisabledFeatureLeavesLabels(t *testing.T) {
 	add, remove := planLabels([]string{"cluster-x", "no-changes"}, nil, LabelOptions{NoChangesLabel: "other"})
 	if len(add) != 0 || len(remove) != 0 {
