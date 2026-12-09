@@ -58,6 +58,13 @@ func TestPlanLabels(t *testing.T) {
 	}
 }
 
+func TestPlanLabelsFoldsUnicodeCase(t *testing.T) {
+	_, remove := planLabels([]string{"ς-old"}, nil, LabelOptions{ClusterPrefix: "Σ-"})
+	if want := []string{"ς-old"}; !slices.Equal(remove, want) {
+		t.Errorf("remove = %v, want %v", remove, want)
+	}
+}
+
 func TestPlanLabelsDisabledFeatureLeavesLabels(t *testing.T) {
 	add, remove := planLabels([]string{"cluster-x", "no-changes"}, nil, LabelOptions{NoChangesLabel: "other"})
 	if len(add) != 0 || len(remove) != 0 {
@@ -93,6 +100,9 @@ func TestLabelOptionsValidate(t *testing.T) {
 		{name: "multibyte label within limit", opts: LabelOptions{NoChangesLabel: strings.Repeat("é", MaxLabelLength)}},
 		{name: "label with NUL", opts: LabelOptions{NoChangesLabel: "no\x00changes"}, wantErr: true},
 		{name: "prefix with newline", opts: LabelOptions{ClusterPrefix: "a\nb-"}, wantErr: true},
+		{name: "dot label", opts: LabelOptions{NoChangesLabel: "."}, wantErr: true},
+		{name: "dot-dot label", opts: LabelOptions{NoChangesLabel: ".."}, wantErr: true},
+		{name: "kelvin prefix collides with label", opts: LabelOptions{ClusterPrefix: "\u212A-", NoChangesLabel: "K-prod"}, wantErr: true},
 		{name: "label collides with prefix", opts: LabelOptions{ClusterPrefix: "cluster-", NoChangesLabel: "Cluster-none"}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -165,4 +175,29 @@ func newTestClient(t *testing.T, url string) *Client {
 		t.Fatalf("create client: %v", err)
 	}
 	return &Client{client: gh, owner: "o", repo: "r"}
+}
+
+func TestSyncLabelsRemovesEvenIfAddFails(t *testing.T) {
+	var removed []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/o/r/issues/1/labels", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"name":"no-changes"}]`))
+	})
+	mux.HandleFunc("POST /repos/o/r/issues/1/labels", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"Validation Failed"}`, http.StatusUnprocessableEntity)
+	})
+	mux.HandleFunc("DELETE /repos/o/r/issues/1/labels/{name}", func(w http.ResponseWriter, r *http.Request) {
+		removed = append(removed, r.PathValue("name"))
+		_, _ = w.Write([]byte(`[]`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := LabelOptions{ClusterPrefix: "cluster-", NoChangesLabel: "no-changes"}
+	if err := newTestClient(t, srv.URL).SyncLabels(context.Background(), 1, opts, []string{"prod"}, false); err == nil {
+		t.Fatal("SyncLabels() error = nil, want add failure")
+	}
+	if want := []string{"no-changes"}; !slices.Equal(removed, want) {
+		t.Errorf("removed = %v, want %v", removed, want)
+	}
 }

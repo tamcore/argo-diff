@@ -397,10 +397,13 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	// Helper to post errors. Error text ends up in a public PR comment, so
 	// redact anything that looks like a credential.
 	postError := func(msg string) {
+		// The job context may already be past its deadline.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), errorCleanupTimeout)
+		defer cancel()
 		errorMsg := fmt.Sprintf("## ❌ Error\n\n%s", sanitize.String(msg))
-		_ = ghClient.PostComment(ctx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		_ = ghClient.PostComment(cleanupCtx, job.PRNumber, errorMsg, job.WorkflowName, 0)
 		// Outcome unknown: drop a stale no-changes label, keep cluster labels.
-		if err := ghClient.SyncLabels(ctx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false); err != nil {
+		if err := ghClient.SyncLabels(cleanupCtx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false); err != nil {
 			jobLog.Warn("Failed to remove no-changes label", "error", err)
 		}
 	}
@@ -562,6 +565,7 @@ const (
 	maxChangedFiles       = 1000
 	maxFilePathLength     = 512
 	maxRequestBodySize    = 1 << 20 // 1 MiB
+	errorCleanupTimeout   = 30 * time.Second
 )
 
 func validatePayload(p *WebhookPayload) error {

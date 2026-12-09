@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -43,16 +44,20 @@ func (o LabelOptions) Validate() error {
 }
 
 func isValidLabel(s string) bool {
-	return utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, unicode.IsControl)
+	return utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, unicode.IsControl) && s != "." && s != ".."
+}
+
+// foldLabel canonicalizes case; ToUpper first maps variants like 'ς' and the Kelvin sign onto one form.
+func foldLabel(s string) string {
+	return strings.ToLower(strings.ToUpper(s))
 }
 
 func (o LabelOptions) isManagedCluster(label string) bool {
-	n := len(o.ClusterPrefix)
-	return n > 0 && len(label) >= n && strings.EqualFold(label[:n], o.ClusterPrefix)
+	return o.ClusterPrefix != "" && strings.HasPrefix(foldLabel(label), foldLabel(o.ClusterPrefix))
 }
 
 func (o LabelOptions) isManaged(label string) bool {
-	return o.isManagedCluster(label) || (o.NoChangesLabel != "" && strings.EqualFold(label, o.NoChangesLabel))
+	return o.isManagedCluster(label) || (o.NoChangesLabel != "" && foldLabel(label) == foldLabel(o.NoChangesLabel))
 }
 
 func (o LabelOptions) desired(clusters []string, noChanges bool) []string {
@@ -78,18 +83,18 @@ func (o LabelOptions) desired(clusters []string, noChanges bool) []string {
 func planLabels(current, desired []string, opts LabelOptions) (add, remove []string) {
 	have := map[string]bool{}
 	for _, l := range current {
-		have[strings.ToLower(l)] = true
+		have[foldLabel(l)] = true
 	}
 	want := map[string]bool{}
 	for _, l := range desired {
-		key := strings.ToLower(l)
+		key := foldLabel(l)
 		if !have[key] && !want[key] {
 			add = append(add, l)
 		}
 		want[key] = true
 	}
 	for _, l := range current {
-		if opts.isManaged(l) && !want[strings.ToLower(l)] {
+		if opts.isManaged(l) && !want[foldLabel(l)] {
 			remove = append(remove, l)
 		}
 	}
@@ -110,11 +115,12 @@ func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions
 
 	add, remove := planLabels(current, opts.desired(clusters, noChanges), opts)
 
+	var errs []error
 	if len(add) > 0 {
 		_, _, err := c.client.Issues.AddLabelsToIssue(ctx, c.owner, c.repo, prNumber, add)
 		metrics.RecordGithubCall("add_labels", err)
 		if err != nil {
-			return fmt.Errorf("add labels %v: %w", add, err)
+			errs = append(errs, fmt.Errorf("add labels %v: %w", add, err))
 		}
 	}
 
@@ -122,11 +128,11 @@ func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions
 		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, url.PathEscape(label))
 		metrics.RecordGithubCall("remove_label", err)
 		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
-			return fmt.Errorf("remove label %q: %w", label, err)
+			errs = append(errs, fmt.Errorf("remove label %q: %w", label, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func (c *Client) listLabels(ctx context.Context, prNumber int) ([]string, error) {
