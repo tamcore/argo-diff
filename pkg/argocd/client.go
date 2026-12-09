@@ -169,3 +169,16 @@ func retry(ctx context.Context, attempts int, fn func() error) error {
 	}
 	return fmt.Errorf("failed after %d attempts: %w", attempts, err)
 }
+
+// DestinationCluster returns the destination cluster name of an application.
+// Apps targeting the in-cluster API server by URL map to "in-cluster"; other
+// URL-only destinations return "".
+func DestinationCluster(dest appv1.ApplicationDestination) string {
+	if dest.Name != "" {
+		return dest.Name
+	}
+	if dest.Server == appv1.KubernetesInternalAPIServerAddr {
+		return "in-cluster"
+	}
+	return ""
+}

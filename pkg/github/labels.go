@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/go-github/v88/github"
 	"github.com/tamcore/argo-diff/pkg/metrics"
@@ -27,11 +30,11 @@ func (o LabelOptions) Enabled() bool {
 
 // Validate checks user-supplied label options.
 func (o LabelOptions) Validate() error {
-	if strings.TrimSpace(o.ClusterPrefix) != o.ClusterPrefix || len(o.ClusterPrefix) >= MaxLabelLength {
-		return fmt.Errorf("cluster_label_prefix must be shorter than %d characters without surrounding whitespace", MaxLabelLength)
+	if !isValidLabel(o.ClusterPrefix) || utf8.RuneCountInString(o.ClusterPrefix) >= MaxLabelLength {
+		return fmt.Errorf("cluster_label_prefix must be shorter than %d characters, without control characters or surrounding whitespace", MaxLabelLength)
 	}
-	if strings.TrimSpace(o.NoChangesLabel) != o.NoChangesLabel || len(o.NoChangesLabel) > MaxLabelLength {
-		return fmt.Errorf("no_changes_label must be at most %d characters without surrounding whitespace", MaxLabelLength)
+	if !isValidLabel(o.NoChangesLabel) || utf8.RuneCountInString(o.NoChangesLabel) > MaxLabelLength {
+		return fmt.Errorf("no_changes_label must be at most %d characters, without control characters or surrounding whitespace", MaxLabelLength)
 	}
 	if o.ClusterPrefix != "" && o.isManagedCluster(o.NoChangesLabel) {
 		return fmt.Errorf("no_changes_label must not start with cluster_label_prefix")
@@ -39,8 +42,13 @@ func (o LabelOptions) Validate() error {
 	return nil
 }
 
+func isValidLabel(s string) bool {
+	return utf8.ValidString(s) && strings.TrimSpace(s) == s && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
 func (o LabelOptions) isManagedCluster(label string) bool {
-	return o.ClusterPrefix != "" && strings.HasPrefix(strings.ToLower(label), strings.ToLower(o.ClusterPrefix))
+	n := len(o.ClusterPrefix)
+	return n > 0 && len(label) >= n && strings.EqualFold(label[:n], o.ClusterPrefix)
 }
 
 func (o LabelOptions) isManaged(label string) bool {
@@ -52,8 +60,8 @@ func (o LabelOptions) desired(clusters []string, noChanges bool) []string {
 	if o.ClusterPrefix != "" {
 		for _, c := range clusters {
 			label := o.ClusterPrefix + c
-			if len(label) > MaxLabelLength {
-				slog.Warn("Skipping cluster label exceeding GitHub length limit", "label", label)
+			if utf8.RuneCountInString(label) > MaxLabelLength || !isValidLabel(label) {
+				slog.Warn("Skipping invalid cluster label", "label", label)
 				continue
 			}
 			labels = append(labels, label)
@@ -103,7 +111,7 @@ func (c *Client) SyncLabels(ctx context.Context, prNumber int, opts LabelOptions
 	add, remove := planLabels(current, opts.desired(clusters, noChanges), opts)
 
 	for _, label := range remove {
-		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, label)
+		resp, err := c.client.Issues.RemoveLabelForIssue(ctx, c.owner, c.repo, prNumber, url.PathEscape(label))
 		metrics.RecordGithubCall("remove_label", err)
 		if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
 			return fmt.Errorf("remove label %q: %w", label, err)

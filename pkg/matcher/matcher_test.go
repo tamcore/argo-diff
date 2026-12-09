@@ -336,3 +336,17 @@ func TestMatchApplicationsWithDestinationClusters(t *testing.T) {
 		}
 	})
 }
+
+func TestMatchApplicationsInClusterByServerURL(t *testing.T) {
+	apps := []*appv1.Application{{
+		Name: "app",
+		Spec: appv1.ApplicationSpec{
+			Source:      &appv1.ApplicationSource{RepoURL: "https://github.com/user/repo", Path: "apps/app"},
+			Destination: appv1.ApplicationDestination{Server: appv1.KubernetesInternalAPIServerAddr},
+		},
+	}}
+	got := MatchApplications(apps, "user/repo", []string{"apps/app/values.yaml"}, []string{"in-cluster"})
+	if len(got) != 1 {
+		t.Fatalf("MatchApplications() returned %d apps, want 1", len(got))
+	}
+}

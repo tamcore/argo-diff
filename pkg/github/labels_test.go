@@ -90,6 +90,9 @@ func TestLabelOptionsValidate(t *testing.T) {
 		{name: "prefix too long", opts: LabelOptions{ClusterPrefix: strings.Repeat("x", MaxLabelLength)}, wantErr: true},
 		{name: "label too long", opts: LabelOptions{NoChangesLabel: strings.Repeat("x", MaxLabelLength+1)}, wantErr: true},
 		{name: "label whitespace only", opts: LabelOptions{NoChangesLabel: " "}, wantErr: true},
+		{name: "multibyte label within limit", opts: LabelOptions{NoChangesLabel: strings.Repeat("é", MaxLabelLength)}},
+		{name: "label with NUL", opts: LabelOptions{NoChangesLabel: "no\x00changes"}, wantErr: true},
+		{name: "prefix with newline", opts: LabelOptions{ClusterPrefix: "a\nb-"}, wantErr: true},
 		{name: "label collides with prefix", opts: LabelOptions{ClusterPrefix: "cluster-", NoChangesLabel: "Cluster-none"}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -106,7 +109,7 @@ func TestSyncLabels(t *testing.T) {
 	var added, removed []string
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /repos/o/r/issues/1/labels", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`[{"name":"bug"},{"name":"cluster-old"},{"name":"cluster-gone"},{"name":"cluster-home"}]`))
+		_, _ = w.Write([]byte(`[{"name":"bug"},{"name":"cluster-old"},{"name":"cluster-gone"},{"name":"cluster-home"},{"name":"cluster-a#b"}]`))
 	})
 	mux.HandleFunc("POST /repos/o/r/issues/1/labels", func(w http.ResponseWriter, r *http.Request) {
 		var body []string
@@ -138,7 +141,7 @@ func TestSyncLabels(t *testing.T) {
 	if want := []string{"cluster-foo"}; !slices.Equal(added, want) {
 		t.Errorf("added = %v, want %v", added, want)
 	}
-	if want := []string{"cluster-old", "cluster-gone"}; !slices.Equal(removed, want) {
+	if want := []string{"cluster-old", "cluster-gone", "cluster-a#b"}; !slices.Equal(removed, want) {
 		t.Errorf("removed = %v, want %v", removed, want)
 	}
 }

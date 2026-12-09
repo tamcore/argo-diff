@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+	"github.com/tamcore/argo-diff/pkg/argocd"
 )
 
 // AppInfo contains metadata about an ArgoCD application for diff generation
@@ -24,7 +25,7 @@ func NewAppInfo(app *appv1.Application, serverURL string) *AppInfo {
 		Name:                 app.Name,
 		Namespace:            app.Namespace,
 		DestinationNamespace: app.Spec.Destination.Namespace,
-		Cluster:              destinationCluster(app.Spec.Destination),
+		Cluster:              argocd.DestinationCluster(app.Spec.Destination),
 		Server:               serverURL,
 		Status:               "Unknown",
 		Health:               "Unknown",
@@ -39,16 +40,6 @@ func NewAppInfo(app *appv1.Application, serverURL string) *AppInfo {
 	}
 
 	return info
-}
-
-func destinationCluster(dest appv1.ApplicationDestination) string {
-	if dest.Name != "" {
-		return dest.Name
-	}
-	if dest.Server == appv1.KubernetesInternalAPIServerAddr {
-		return "in-cluster"
-	}
-	return ""
 }
 
 // StatusEmoji returns the emoji for sync status

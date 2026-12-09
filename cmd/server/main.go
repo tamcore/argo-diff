@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -398,6 +399,10 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	postError := func(msg string) {
 		errorMsg := fmt.Sprintf("## ❌ Error\n\n%s", sanitize.String(msg))
 		_ = ghClient.PostComment(ctx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		// Outcome unknown: drop a stale no-changes label, keep cluster labels.
+		if err := ghClient.SyncLabels(ctx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false); err != nil {
+			jobLog.Warn("Failed to remove no-changes label", "error", err)
+		}
 	}
 
 	// Create ArgoCD client
@@ -423,10 +428,10 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 
 	if len(affectedApps) == 0 {
 		noChangesMsg := fmt.Sprintf("## ✅ No ArgoCD Applications Affected\n\nNo applications found matching repository `%s` and changed files.", job.Repository)
-		if err := ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0); err != nil {
-			return err
-		}
-		return syncLabels(ctx, ghClient, job, nil)
+		return errors.Join(
+			ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0),
+			syncLabels(ctx, ghClient, job, nil),
+		)
 	}
 
 	jobLog.Info("Found affected applications", "count", len(affectedApps))
@@ -536,10 +541,10 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	finalComment := diff.FormatReport(report)
 
 	// Post comment to GitHub
-	if err := ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold); err != nil {
-		return err
-	}
-	return syncLabels(ctx, ghClient, job, diffResults)
+	return errors.Join(
+		ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold),
+		syncLabels(ctx, ghClient, job, diffResults),
+	)
 }
 
 func syncLabels(ctx context.Context, ghClient *github.Client, job worker.Job, results []*diff.DiffResult) error {

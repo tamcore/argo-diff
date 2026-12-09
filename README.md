@@ -92,9 +92,11 @@ Accepts webhook payloads to generate diffs.
 | `ignore_argocd_tracking` | No | `false` | **Deprecated**: Use `ignored_metadata` instead. Ignore `argocd.argoproj.io/*` labels and annotations in diffs |
 | `ignored_metadata` | No | `[]` | List of label/annotation keys or prefixes to ignore in diffs. Patterns ending with `/` are prefix matches, others are exact matches. Example: `["argocd.argoproj.io/", "app.kubernetes.io/version", "helm.sh/chart"]` |
 | `collapse_threshold` | No | `3` | Collapse all diffs (hide behind `<details>`) when comment parts exceed this threshold. Set to `0` to disable |
-| `destination_clusters` | No | - | List of ArgoCD destination cluster names to filter on. Only apps targeting these clusters are diffed. Omit to include all clusters |
+| `destination_clusters` | No | - | List of ArgoCD destination cluster names to filter on. Only apps targeting these clusters are diffed. Apps that target `https://kubernetes.default.svc` without a name match `in-cluster`. Omit to include all clusters |
 | `cluster_label_prefix` | No | - | Opt-in. Label the PR with `<prefix><cluster>` (e.g. `cluster-home`) for each destination cluster with changes or diff errors. Stale labels with this prefix are removed. Apps without a destination name are skipped, except `https://kubernetes.default.svc` (`in-cluster`) |
 | `no_changes_label` | No | - | Opt-in. Label the PR with this label (e.g. `no-changes`) when all apps diff without changes and without errors. Removed again when changes appear |
+
+argo-diff treats every label starting with `cluster_label_prefix` as its own and removes it when that cluster is no longer touched, so pick a prefix that manual labels and other workflows do not use. If a job fails before diffs are complete, `no_changes_label` is removed and cluster labels are kept.
 
 PR labels require the `github_token` to have `pull-requests: write`. GitHub creates missing labels automatically; depending on repository settings this can also require `issues: write`.
 
