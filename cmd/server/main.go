@@ -546,8 +546,8 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	return publish(ctx, ghClient, job, finalComment, job.CollapseThreshold, diffResults)
 }
 
-// publish posts the comment and syncs labels. Each runs with its own
-// timeout, detached from the job deadline, so a slow diff still reports.
+// publish posts the comment and syncs labels. Both get a grace period past
+// the job deadline, so a slow diff still reports.
 func publish(ctx context.Context, ghClient *github.Client, job worker.Job, comment string, collapseThreshold int, results []*diff.DiffResult) error {
 	commentErr := withGitHubTimeout(ctx, func(ctx context.Context) error {
 		return ghClient.PostComment(ctx, job.PRNumber, comment, job.WorkflowName, collapseThreshold)
@@ -561,8 +561,14 @@ func publish(ctx context.Context, ghClient *github.Client, job worker.Job, comme
 	return errors.Join(commentErr, labelErr)
 }
 
+// withGitHubTimeout runs f until the later of the job deadline and a
+// githubWriteTimeout grace period.
 func withGitHubTimeout(ctx context.Context, f func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), githubWriteTimeout)
+	deadline := time.Now().Add(githubWriteTimeout)
+	if jobDeadline, ok := ctx.Deadline(); ok && jobDeadline.After(deadline) {
+		deadline = jobDeadline
+	}
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer cancel()
 	return f(ctx)
 }
