@@ -844,3 +844,49 @@ func TestGenerateDiffDetectsGenerateNameJobChange(t *testing.T) {
 		t.Errorf("ResourcesModified = %d, want 1", result.ResourcesModified)
 	}
 }
+
+func TestNewAppInfoCluster(t *testing.T) {
+	tests := []struct {
+		name string
+		dest appv1.ApplicationDestination
+		want string
+	}{
+		{name: "name", dest: appv1.ApplicationDestination{Name: "home", Server: "https://x"}, want: "home"},
+		{name: "in-cluster server", dest: appv1.ApplicationDestination{Server: appv1.KubernetesInternalAPIServerAddr}, want: "in-cluster"},
+		{name: "external server only", dest: appv1.ApplicationDestination{Server: "https://10.0.0.1:6443"}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := &appv1.Application{Spec: appv1.ApplicationSpec{Destination: tt.dest}}
+			if got := NewAppInfo(app, "").Cluster; got != tt.want {
+				t.Errorf("Cluster = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTouchedClustersAndNothingChanges(t *testing.T) {
+	results := []*DiffResult{
+		{AppInfo: &AppInfo{Cluster: "b"}, HasChanges: true},
+		{AppInfo: &AppInfo{Cluster: "a"}, ErrorMessage: "boom"},
+		{AppInfo: &AppInfo{Cluster: "c"}},
+		{AppInfo: &AppInfo{Cluster: "b"}, HasChanges: true},
+		{AppInfo: &AppInfo{}, HasChanges: true},
+	}
+	got := TouchedClusters(results)
+	if want := []string{"a", "b"}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("TouchedClusters = %v, want %v", got, want)
+	}
+	if NothingChanges(results) {
+		t.Error("NothingChanges = true, want false")
+	}
+	if !NothingChanges([]*DiffResult{{AppInfo: &AppInfo{Cluster: "c"}}}) {
+		t.Error("NothingChanges = false for unchanged apps, want true")
+	}
+	if !NothingChanges(nil) {
+		t.Error("NothingChanges(nil) = false, want true")
+	}
+	if NothingChanges([]*DiffResult{{AppInfo: &AppInfo{}, ErrorMessage: "boom"}}) {
+		t.Error("NothingChanges = true with errored app, want false")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	appv1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+	"github.com/tamcore/argo-diff/pkg/argocd"
 )
 
 // MatchResult contains information about a matched application
@@ -41,7 +42,7 @@ func MatchApplicationsWithDetails(apps []*appv1.Application, repo string, change
 
 	var results []*MatchResult
 	for _, app := range apps {
-		if len(clusterSet) > 0 && !clusterSet[app.Spec.Destination.Name] {
+		if len(clusterSet) > 0 && !clusterSet[argocd.DestinationCluster(app.Spec.Destination)] {
 			continue
 		}
 		if result := matchApp(app, repo, changedFiles); result != nil {

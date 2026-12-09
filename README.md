@@ -71,7 +71,9 @@ Accepts webhook payloads to generate diffs.
   "argocd_url": "https://argocd.example.com",
   "ignore_argocd_tracking": true,
   "collapse_threshold": 3,
-  "destination_clusters": ["cluster-prod", "cluster-staging"]
+  "destination_clusters": ["cluster-prod", "cluster-staging"],
+  "cluster_label_prefix": "cluster-",
+  "no_changes_label": "no-changes"
 }
 ```
 
@@ -90,7 +92,13 @@ Accepts webhook payloads to generate diffs.
 | `ignore_argocd_tracking` | No | `false` | **Deprecated**: Use `ignored_metadata` instead. Ignore `argocd.argoproj.io/*` labels and annotations in diffs |
 | `ignored_metadata` | No | `[]` | List of label/annotation keys or prefixes to ignore in diffs. Patterns ending with `/` are prefix matches, others are exact matches. Example: `["argocd.argoproj.io/", "app.kubernetes.io/version", "helm.sh/chart"]` |
 | `collapse_threshold` | No | `3` | Collapse all diffs (hide behind `<details>`) when comment parts exceed this threshold. Set to `0` to disable |
-| `destination_clusters` | No | - | List of ArgoCD destination cluster names to filter on. Only apps targeting these clusters are diffed. Omit to include all clusters |
+| `destination_clusters` | No | - | List of ArgoCD destination cluster names to filter on. Only apps targeting these clusters are diffed. Apps that target `https://kubernetes.default.svc` without a name match `in-cluster`. Omit to include all clusters |
+| `cluster_label_prefix` | No | - | Opt-in. Label the PR with `<prefix><cluster>` (e.g. `cluster-home`) for each destination cluster with changes or diff errors. Stale labels with this prefix are removed. Apps without a destination name are skipped, except `https://kubernetes.default.svc` (`in-cluster`) |
+| `no_changes_label` | No | - | Opt-in. Label the PR with this label (e.g. `no-changes`) when all diffed apps (after `destination_clusters` filtering) have no changes and no errors. Removed again when changes appear |
+
+argo-diff treats every label starting with `cluster_label_prefix` as its own and removes it when that cluster is no longer touched, so pick a prefix that manual labels and other workflows do not use. Labels from a previous prefix are not removed. Cluster labels longer than GitHub's 50-character limit are skipped with a warning. If a job fails before diffs are complete, `no_changes_label` is removed and cluster labels are kept.
+
+PR labels require the `github_token` to have `pull-requests: write`. GitHub creates missing labels automatically; depending on repository settings this can also require `issues: write`.
 
 **Response:**
 ```json
@@ -168,23 +176,15 @@ Prometheus metrics endpoint (served on `METRICS_PORT`).
 
 ### Prerequisites
 
-- Go 1.26+
+- Go 1.27+
 - golangci-lint
 - Access to an ArgoCD instance
 - GitHub repository with OIDC configured
 
-> **Note:** This project requires `GOEXPERIMENT=jsonv2` for all Go commands
-> (build, test, vet, lint). The jwx v4 dependency uses the experimental
-> `encoding/json/v2` package. Export it once in your shell:
->
-> ```bash
-> export GOEXPERIMENT=jsonv2
-> ```
-
 ### Build
 
 ```bash
-GOEXPERIMENT=jsonv2 go build -o bin/argo-diff ./cmd/server
+go build -o bin/argo-diff ./cmd/server
 ```
 
 ### Run
@@ -197,12 +197,12 @@ export REPO_ALLOWLIST="owner/repo1,owner/repo2"
 ### Test
 
 ```bash
-GOEXPERIMENT=jsonv2 go test ./...
+go test ./...
 ```
 
 ### Code Quality
 
-Before committing, always run (with `GOEXPERIMENT=jsonv2` exported):
+Before committing, always run:
 
 ```bash
 go fmt ./...

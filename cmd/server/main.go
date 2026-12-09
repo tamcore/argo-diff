@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -41,6 +42,8 @@ type WebhookPayload struct {
 	IgnoredMetadata      []string `json:"ignored_metadata,omitempty"`       // List of label/annotation keys or prefixes to ignore (e.g., "argocd.argoproj.io/", "app.kubernetes.io/version")
 	CollapseThreshold    *int     `json:"collapse_threshold,omitempty"`     // Default: 3 - collapse all diffs if comment parts exceed this threshold (0 = disabled)
 	DestinationClusters  []string `json:"destination_clusters,omitempty"`   // Optional: only include apps targeting these destination cluster names
+	ClusterLabelPrefix   string   `json:"cluster_label_prefix,omitempty"`   // Optional: label the PR with <prefix><cluster> for each touched cluster
+	NoChangesLabel       string   `json:"no_changes_label,omitempty"`       // Optional: label the PR with this label when no app has changes
 }
 
 type Server struct {
@@ -269,6 +272,10 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		IgnoredMetadata:      payload.IgnoredMetadata,
 		CollapseThreshold:    collapseThreshold,
 		DestinationClusters:  payload.DestinationClusters,
+		Labels: github.LabelOptions{
+			ClusterPrefix:  payload.ClusterLabelPrefix,
+			NoChangesLabel: payload.NoChangesLabel,
+		},
 	}
 
 	// Check if sync processing is requested
@@ -391,7 +398,16 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	// redact anything that looks like a credential.
 	postError := func(msg string) {
 		errorMsg := fmt.Sprintf("## ❌ Error\n\n%s", sanitize.String(msg))
-		_ = ghClient.PostComment(ctx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		_ = withGitHubTimeout(ctx, func(ctx context.Context) error {
+			return ghClient.PostComment(ctx, job.PRNumber, errorMsg, job.WorkflowName, 0)
+		})
+		// Outcome unknown: drop a stale no-changes label, keep cluster labels.
+		err := withGitHubTimeout(ctx, func(ctx context.Context) error {
+			return ghClient.SyncLabels(ctx, job.PRNumber, github.LabelOptions{NoChangesLabel: job.Labels.NoChangesLabel}, nil, false)
+		})
+		if err != nil {
+			jobLog.Warn("Failed to remove no-changes label", "error", err)
+		}
 	}
 
 	// Create ArgoCD client
@@ -417,7 +433,7 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 
 	if len(affectedApps) == 0 {
 		noChangesMsg := fmt.Sprintf("## ✅ No ArgoCD Applications Affected\n\nNo applications found matching repository `%s` and changed files.", job.Repository)
-		return ghClient.PostComment(ctx, job.PRNumber, noChangesMsg, job.WorkflowName, 0)
+		return publish(ctx, ghClient, job, noChangesMsg, 0, nil)
 	}
 
 	jobLog.Info("Found affected applications", "count", len(affectedApps))
@@ -527,7 +543,34 @@ func (s *Server) processJob(ctx context.Context, job worker.Job) error {
 	finalComment := diff.FormatReport(report)
 
 	// Post comment to GitHub
-	return ghClient.PostComment(ctx, job.PRNumber, finalComment, job.WorkflowName, job.CollapseThreshold)
+	return publish(ctx, ghClient, job, finalComment, job.CollapseThreshold, diffResults)
+}
+
+// publish posts the comment and syncs labels. Both get a grace period past
+// the job deadline, so a slow diff still reports.
+func publish(ctx context.Context, ghClient *github.Client, job worker.Job, comment string, collapseThreshold int, results []*diff.DiffResult) error {
+	commentErr := withGitHubTimeout(ctx, func(ctx context.Context) error {
+		return ghClient.PostComment(ctx, job.PRNumber, comment, job.WorkflowName, collapseThreshold)
+	})
+	labelErr := withGitHubTimeout(ctx, func(ctx context.Context) error {
+		return ghClient.SyncLabels(ctx, job.PRNumber, job.Labels, diff.TouchedClusters(results), diff.NothingChanges(results))
+	})
+	if labelErr != nil {
+		labelErr = fmt.Errorf("sync labels: %w", labelErr)
+	}
+	return errors.Join(commentErr, labelErr)
+}
+
+// withGitHubTimeout runs f until the later of the job deadline and a
+// githubWriteTimeout grace period.
+func withGitHubTimeout(ctx context.Context, f func(context.Context) error) error {
+	deadline := time.Now().Add(githubWriteTimeout)
+	if jobDeadline, ok := ctx.Deadline(); ok && jobDeadline.After(deadline) {
+		deadline = jobDeadline
+	}
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	defer cancel()
+	return f(ctx)
 }
 
 // Validation constants
@@ -538,6 +581,7 @@ const (
 	maxChangedFiles       = 1000
 	maxFilePathLength     = 512
 	maxRequestBodySize    = 1 << 20 // 1 MiB
+	githubWriteTimeout    = 30 * time.Second
 )
 
 func validatePayload(p *WebhookPayload) error {
@@ -591,7 +635,7 @@ func validatePayload(p *WebhookPayload) error {
 	if !isValidWorkflowName(p.WorkflowName) {
 		return fmt.Errorf("workflow_name may only contain alphanumerics, spaces, dots, dashes and underscores")
 	}
-	return nil
+	return github.LabelOptions{ClusterPrefix: p.ClusterLabelPrefix, NoChangesLabel: p.NoChangesLabel}.Validate()
 }
 
 // isValidWorkflowName restricts workflow names to a safe character set.
