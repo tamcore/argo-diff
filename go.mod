@@ -6,8 +6,8 @@ require (
 	github.com/argoproj/argo-cd/v3 v3.2.6
 	github.com/google/go-github/v88 v88.0.0
 	github.com/google/uuid v1.6.1-0.20241114170450-2d3c2a9cc518
-	github.com/jwx-go/jwkfetch/v4 v4.0.4
-	github.com/lestrrat-go/httprc/v3 v3.0.6
+	github.com/jwx-go/jwkfetch/v4 v4.1.0
+	github.com/lestrrat-go/httprc/v3 v3.0.7
 	github.com/lestrrat-go/jwx/v4 v4.7.2
 	github.com/prometheus/client_golang v1.23.2
 	gopkg.in/yaml.v3 v3.0.1
@@ -92,7 +92,7 @@ require (
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lestrrat-go/blackmagic v1.0.4 // indirect
 	github.com/lestrrat-go/dsig v1.5.0 // indirect
-	github.com/lestrrat-go/httpcc v1.0.1 // indirect
+	github.com/lestrrat-go/httpcc v1.0.2 // indirect
 	github.com/lestrrat-go/option/v2 v2.0.0 // indirect
 	github.com/lestrrat-go/option/v3 v3.0.0-alpha1 // indirect
 	github.com/liggitt/tabwriter v0.0.0-20181228230101-89fcab3d43de // indirect
