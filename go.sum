@@ -294,6 +294,8 @@ github.com/jstemmer/go-junit-report v0.0.0-20190106144839-af01ea7f8024/go.mod h1
 github.com/jtolds/gls v4.20.0+incompatible/go.mod h1:QJZ7F/aHp+rZTRtaJ1ow/lLfFfVYBRgL+9YlvaHOwJU=
 github.com/jwx-go/jwkfetch/v4 v4.0.4 h1:fKgCdegz9WTnBAemDCj1QzPZYIuobg9k2qo+HZkXgmA=
 github.com/jwx-go/jwkfetch/v4 v4.0.4/go.mod h1:dTGEkaGuxg9vcCR1F2Dk+TnwmXcZpeUGahNWKtbcKu8=
+github.com/jwx-go/jwkfetch/v4 v4.1.0 h1:YEtpjXJxKcLsfNlQ8z2X1EMfE+7CT1DN1Y+qkpybAXw=
+github.com/jwx-go/jwkfetch/v4 v4.1.0/go.mod h1:IkQAOQ0nzpLNp0YjsJJm18+l1ezvi/D6J60/LaLZOp4=
 github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51 h1:Z9n2FFNUXsshfwJMBgNA0RU6/i7WVaAegv3PtuIHPMs=
 github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51/go.mod h1:CzGEWj7cYgsdH8dAjBGEr58BoE7ScuLd+fwFZ44+/x8=
 github.com/kevinburke/ssh_config v1.2.0 h1:x584FjTGwHzMwvHx18PXxbBVzfnxogHaAReU4gf13a4=
@@ -327,8 +329,12 @@ github.com/lestrrat-go/dsig v1.5.0 h1:LH1PTowBMbEsPHqEiBoELCvzpnnL35S+CNKC/2D0mF
 github.com/lestrrat-go/dsig v1.5.0/go.mod h1:bewaRWYa6Rb68eTvMbJQl88t7loWCZ2/nPMnGRQYmsg=
 github.com/lestrrat-go/httpcc v1.0.1 h1:ydWCStUeJLkpYyjLDHihupbn2tYmZ7m22BGkcvZZrIE=
 github.com/lestrrat-go/httpcc v1.0.1/go.mod h1:qiltp3Mt56+55GPVCbTdM9MlqhvzyuL6W/NMDA8vA5E=
+github.com/lestrrat-go/httpcc v1.0.2 h1:1J20DLLFhBEU9Gf3E30LPY/TKn/cOTzDDxhX+QfvD3c=
+github.com/lestrrat-go/httpcc v1.0.2/go.mod h1:qiltp3Mt56+55GPVCbTdM9MlqhvzyuL6W/NMDA8vA5E=
 github.com/lestrrat-go/httprc/v3 v3.0.6 h1:4FpLQ18KK/ypPbVU3NLWJNRvH3kcYiqKqWfKGqNWxxI=
 github.com/lestrrat-go/httprc/v3 v3.0.6/go.mod h1:mSMtkZW92Z98M5YoNNztbRGxbXHql7tSitCvaxvo9l0=
+github.com/lestrrat-go/httprc/v3 v3.0.7 h1:1NdHGWhAzibo5HH55HDcR/+AyddIFac6c4POzMc3vS4=
+github.com/lestrrat-go/httprc/v3 v3.0.7/go.mod h1:5NmXvlVmq1eDUQjwVjkjCxFHAFig5LuC2Aa2dL/yyEk=
 github.com/lestrrat-go/jwx/v4 v4.7.2 h1:ofcvF4iMtQH8imtMbexUkFaF3fQ4Imgm4u/JNEO/IU0=
 github.com/lestrrat-go/jwx/v4 v4.7.2/go.mod h1:PrZHnBzQYILtj39Q5KHS+Zx3VFE3AQW38J+vWIcaRL4=
 github.com/lestrrat-go/option/v2 v2.0.0 h1:XxrcaJESE1fokHy3FpaQ/cXW8ZsIdWcdFzzLOcID3Ss=
